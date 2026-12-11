@@ -1,0 +1,349 @@
+import { Project, service } from "@/core/Project";
+import { Section } from "@/core/stage/stageObject/entity/Section";
+import { sleep } from "@/utils/sleep";
+import { Vector } from "@graphif/data-structures";
+import { Rectangle } from "@graphif/shapes";
+import { writeFile } from "@tauri-apps/plugin-fs";
+import { toast } from "sonner";
+
+/**
+ * 导出 PDF（全部内容）时用的页面尺寸与边距，单位 pt。
+ *
+ * A4 横向：297mm x 210mm，即 841.89pt x 595.28pt。
+ * 用横向是刻意选择：纵向页在内容很宽时更容易把一个主题压扁或切断，
+ * 横向页能在一页内放下更宽的分组框。
+ */
+export const PDF_PAGE_WIDTH_PT = 841.89;
+export const PDF_PAGE_HEIGHT_PT = 595.28;
+export const PDF_PAGE_MARGIN_PT = 36;
+export const PDF_BLOCK_GAP_PT = 24;
+/** 单个分组框渲染图的边长上限（px），与新版导出 PNG 的建议上限一致。 */
+export const PDF_MAX_RENDER_DIMENSION_PX = 4096;
+/** 渲染时给分组框外扩的留白（世界坐标单位），避免框线被裁掉。 */
+export const PDF_RENDER_MARGIN = 40;
+
+export interface PdfBlockSize {
+  widthPt: number;
+  heightPt: number;
+}
+
+/**
+ * 把一个内容块等比缩放到能放进一页内容区内。
+ * 只缩小、不放大：块本身比页面小就按原尺寸放，不拉伸；
+ * 块比页面大就整体缩小到恰好放进一页，绝不从中间切开。
+ */
+export function fitBlockToPageSize(block: PdfBlockSize, contentWidthPt: number, contentHeightPt: number): PdfBlockSize {
+  if (block.widthPt <= 0 || block.heightPt <= 0) {
+    return { widthPt: 0, heightPt: 0 };
+  }
+  const scale = Math.min(1, contentWidthPt / block.widthPt, contentHeightPt / block.heightPt);
+  return { widthPt: block.widthPt * scale, heightPt: block.heightPt * scale };
+}
+
+/**
+ * 把内容块按顺序装进 A4 横向页。
+ *
+ * 原子性保证：一个块（一个分组框 / 一组未分组内容）要么整块在当前页，
+ * 要么整块移到下一页，永远不会被拆到两页上。
+ * 不同块之间可以换页，切分点只落在块与块之间的空隙。
+ *
+ * @param blocks 已按阅读顺序排好的块（先按上、再按左）
+ * @returns 每页放的块下标，例如 [[0, 1], [2]]
+ */
+export function paginateBlocks(
+  blocks: PdfBlockSize[],
+  contentWidthPt: number,
+  contentHeightPt: number,
+  gapPt: number = PDF_BLOCK_GAP_PT,
+): number[][] {
+  const pages: number[][] = [];
+  let currentPage: number[] = [];
+  let usedHeightPt = 0;
+
+  blocks.forEach((block, index) => {
+    const fitted = fitBlockToPageSize(block, contentWidthPt, contentHeightPt);
+    if (fitted.heightPt <= 0) {
+      return;
+    }
+    const neededHeightPt = currentPage.length === 0 ? fitted.heightPt : usedHeightPt + gapPt + fitted.heightPt;
+    if (currentPage.length > 0 && neededHeightPt > contentHeightPt) {
+      pages.push(currentPage);
+      currentPage = [index];
+      usedHeightPt = fitted.heightPt;
+    } else {
+      currentPage.push(index);
+      usedHeightPt = neededHeightPt;
+    }
+  });
+
+  if (currentPage.length > 0) {
+    pages.push(currentPage);
+  }
+  return pages;
+}
+
+interface RenderedBlock {
+  label: string;
+  pngBytes: Uint8Array;
+  /** 图片像素尺寸，用于换算放到 PDF 里时的 pt 尺寸（按 96dpi 换算，见下方注释）。 */
+  pixelWidth: number;
+  pixelHeight: number;
+}
+
+/**
+ * 将整个舞台导出为图片型 PDF（全部内容）。
+ *
+ * 分组框是原子单位：一个分组框（一个主题）永远完整地在一页上，
+ * 切分只发生在不同分组框之间；未分组的散落内容合并成一个块，同样不切开。
+ * 清晰度优先：小分组框会放大渲染（最高 3 倍），大分组框按边长 4096px 封顶。
+ *
+ * 已知取舍（v1 不做）：跨分组框的连线在按框渲染时会被截断到框边界，
+ * 只保留框内部分；想保留完整跨框连线要改成整画布一次渲染再切片，
+ * 那会牺牲小图的清晰度。图片型 PDF 的文字不可选、不可搜索，是按需求取舍的。
+ */
+@service("stageExportPdf")
+export class StageExportPdf {
+  constructor(private readonly project: Project) {}
+
+  /**
+   * 导出全部内容为 PDF，保存到 filePath（调用方先弹保存对话框拿到路径）。
+   */
+  async exportStageToPdfFile(filePath: string): Promise<void> {
+    if (this.project.stageManager.isEmpty()) {
+      toast.warning("舞台上没有内容");
+      return;
+    }
+
+    const blocks = this.collectAtomicBlocks();
+    if (blocks.length === 0) {
+      toast.warning("舞台上没有内容");
+      return;
+    }
+
+    // 渲染时去掉选中框，避免绿框被画进导出图；结束后恢复选中状态。
+    const selectedUuids = this.project.stageManager.getSelectedStageObjects().map((obj) => obj.uuid);
+    this.project.stageManager.clearSelectAll();
+    // 一个 toast 显示整个导出进度，避免大工程体感像卡死。
+    const progressToastId = "export-pdf-progress";
+    toast.loading("正在导出 PDF…", { id: progressToastId });
+    try {
+      const rendered: RenderedBlock[] = [];
+      const failedLabels: string[] = [];
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+        toast.loading(`正在渲染第 ${i + 1}/${blocks.length} 个分组：${block.label}…`, {
+          id: progressToastId,
+        });
+        try {
+          const png = await this.renderBlockToPng_(block.rect);
+          if (!png) {
+            failedLabels.push(block.label);
+            continue;
+          }
+          rendered.push({
+            label: block.label,
+            pngBytes: new Uint8Array(await png.blob.arrayBuffer()),
+            pixelWidth: png.pixelWidth,
+            pixelHeight: png.pixelHeight,
+          });
+        } catch (error) {
+          console.error(`导出 PDF：渲染「${block.label}」失败`, error);
+          failedLabels.push(block.label);
+        }
+      }
+
+      if (rendered.length === 0) {
+        toast.error("导出 PDF 失败：没有成功渲染任何内容", { id: progressToastId });
+        return;
+      }
+
+      toast.loading("正在生成 PDF 文件…", { id: progressToastId });
+      const pdfBytes = await this.buildPdf_(rendered);
+      await writeFile(filePath, pdfBytes);
+
+      if (failedLabels.length > 0) {
+        toast.warning(`导出完成，但以下内容渲染失败、未放进 PDF：${failedLabels.join("、")}`, {
+          id: progressToastId,
+        });
+      } else {
+        toast.success("导出成功", { id: progressToastId });
+      }
+    } finally {
+      this.project.stageManager.clearSelectAll();
+      selectedUuids.forEach((uuid) => {
+        const obj = this.project.stageManager.get(uuid);
+        if (obj) {
+          obj.isSelected = true;
+        }
+      });
+    }
+  }
+
+  /**
+   * 收集原子块：每个顶层分组框一块，未分组的散落内容合并成一块。
+   * 按先上后左排序，就是 PDF 里的阅读顺序。
+   */
+  private collectAtomicBlocks(): { label: string; rect: Rectangle }[] {
+    const blocks: { label: string; rect: Rectangle }[] = [];
+
+    for (const section of this.project.stageManager.getRootSections()) {
+      const rect = section.collisionBox.getRectangle();
+      if (rect.size.x <= 0 || rect.size.y <= 0) {
+        continue;
+      }
+      blocks.push({
+        label: section.text === "" ? "未命名分组" : section.text,
+        rect,
+      });
+    }
+
+    const ungrouped = this.project.stageManager.getTopLevelEntities().filter((entity) => !(entity instanceof Section));
+    if (ungrouped.length > 0) {
+      const rect = Rectangle.getBoundingRectangle(ungrouped.map((entity) => entity.collisionBox.getRectangle()));
+      if (rect.size.x > 0 && rect.size.y > 0) {
+        blocks.push({ label: "未分组内容", rect });
+      }
+    }
+
+    blocks.sort((a, b) => {
+      if (a.rect.top !== b.rect.top) {
+        return a.rect.top - b.rect.top;
+      }
+      return a.rect.left - b.rect.left;
+    });
+    return blocks;
+  }
+
+  /**
+   * 把一个矩形区域渲染成 PNG Blob。
+   * 做法与 GenerateScreenshot.renderProjectToBlob 相同（临时 Canvas + 相机），
+   * 区别是小矩形会放大渲染：scale = min(3, 4096 / 最长边)，保证小分组框
+   * 放进 A4 横向页后仍然清晰；大矩形按 4096px 封顶缩小。
+   * 返回的 Blob 同时带上像素尺寸，供 PDF 排版换算用。
+   */
+  private async renderBlockToPng_(
+    targetRect: Rectangle,
+  ): Promise<{ blob: Blob; pixelWidth: number; pixelHeight: number } | undefined> {
+    const margin = PDF_RENDER_MARGIN;
+    const expandedRect = new Rectangle(
+      targetRect.location.subtract(new Vector(margin, margin)),
+      targetRect.size.add(new Vector(margin * 2, margin * 2)),
+    );
+
+    const longestSide = Math.max(expandedRect.width, expandedRect.height);
+    if (longestSide <= 0) {
+      return undefined;
+    }
+    // 放大上限 3 倍：再大对清晰度提升有限，反而容易爆内存。
+    const scaleFactor = Math.min(3, PDF_MAX_RENDER_DIMENSION_PX / longestSide);
+
+    const originalScale = this.project.camera.currentScale;
+    const originalTargetScale = this.project.camera.targetScale;
+    const originalLocation = this.project.camera.location.clone();
+
+    this.project.camera.currentScale = scaleFactor;
+    this.project.camera.targetScale = scaleFactor;
+    this.project.camera.location = expandedRect.center;
+
+    const tempCanvas = document.createElement("canvas");
+    const deviceScale = window.devicePixelRatio;
+    const canvasWidth = Math.min(expandedRect.width * scaleFactor + 2, PDF_MAX_RENDER_DIMENSION_PX + 2);
+    const canvasHeight = Math.min(expandedRect.height * scaleFactor + 2, PDF_MAX_RENDER_DIMENSION_PX + 2);
+    tempCanvas.width = canvasWidth * deviceScale;
+    tempCanvas.height = canvasHeight * deviceScale;
+    tempCanvas.style.width = `${canvasWidth}px`;
+    tempCanvas.style.height = `${canvasHeight}px`;
+    const tempCtx = tempCanvas.getContext("2d")!;
+    tempCtx.scale(deviceScale, deviceScale);
+
+    const originalCanvas = this.project.canvas.element;
+    const originalRendererWidth = this.project.renderer.w;
+    const originalRendererHeight = this.project.renderer.h;
+
+    try {
+      this.project.canvas.element = tempCanvas;
+      this.project.canvas.ctx = tempCtx;
+      this.project.renderer.w = canvasWidth;
+      this.project.renderer.h = canvasHeight;
+
+      this.project.loop();
+      await this.waitForRenderFrames_();
+      this.project.pause();
+
+      const blob = await new Promise<Blob>((resolve) => {
+        tempCanvas.toBlob((blob) => {
+          if (blob) {
+            resolve(blob);
+          } else {
+            resolve(new Blob());
+          }
+        }, "image/png");
+      });
+      if (blob.size === 0) {
+        return undefined;
+      }
+      return { blob, pixelWidth: tempCanvas.width, pixelHeight: tempCanvas.height };
+    } finally {
+      this.project.canvas.element = originalCanvas;
+      this.project.canvas.ctx = originalCanvas.getContext("2d")!;
+      this.project.renderer.w = originalRendererWidth;
+      this.project.renderer.h = originalRendererHeight;
+      this.project.camera.currentScale = originalScale;
+      this.project.camera.targetScale = originalTargetScale;
+      this.project.camera.location = originalLocation;
+      tempCanvas.remove();
+    }
+  }
+
+  /**
+   * 等渲染器实际画出新帧再继续，而不是每块固定等 1 秒：
+   * 画得快时几十毫秒就够，画得慢时最多等 3 秒兜底。
+   * 做法与 StageExportPng 相同（看 frameIndex 前进），再加 200ms 保底，
+   * 给图片、LaTeX 这类异步内容一点加载时间。
+   */
+  private async waitForRenderFrames_(): Promise<void> {
+    const startFrame = this.project.renderer.frameIndex;
+    const startTime = Date.now();
+    const timeoutMs = 3000;
+    while (Date.now() - startTime < timeoutMs) {
+      const framesAdvanced = this.project.renderer.frameIndex - startFrame;
+      const elapsedMs = Date.now() - startTime;
+      if (framesAdvanced >= 2 && elapsedMs >= 200) {
+        return;
+      }
+      await sleep(50);
+    }
+  }
+
+  private async buildPdf_(rendered: RenderedBlock[]): Promise<Uint8Array> {
+    // pdf-lib 已在依赖里（富文本编辑器导出 PDF 也在用它），动态引入避免常驻包体积。
+    const PDFLib = await import("pdf-lib");
+    const pdfDoc = await PDFLib.PDFDocument.create();
+
+    const contentWidthPt = PDF_PAGE_WIDTH_PT - PDF_PAGE_MARGIN_PT * 2;
+    const contentHeightPt = PDF_PAGE_HEIGHT_PT - PDF_PAGE_MARGIN_PT * 2;
+
+    // PNG 像素按 96dpi 换算成 pt（1pt = 1/72 英寸，1px @96dpi = 0.75pt），
+    // 这样图片在 PDF 里不拉伸，清晰度由渲染时的放大倍数保证。
+    const blocks: PdfBlockSize[] = rendered.map((block) => ({
+      widthPt: (block.pixelWidth * 72) / 96,
+      heightPt: (block.pixelHeight * 72) / 96,
+    }));
+    const pages = paginateBlocks(blocks, contentWidthPt, contentHeightPt);
+
+    for (const pageBlocks of pages) {
+      const page = pdfDoc.addPage([PDF_PAGE_WIDTH_PT, PDF_PAGE_HEIGHT_PT]);
+      let yPt = PDF_PAGE_HEIGHT_PT - PDF_PAGE_MARGIN_PT;
+      for (const blockIndex of pageBlocks) {
+        const fitted = fitBlockToPageSize(blocks[blockIndex], contentWidthPt, contentHeightPt);
+        const image = await pdfDoc.embedPng(rendered[blockIndex].pngBytes);
+        const xPt = PDF_PAGE_MARGIN_PT + (contentWidthPt - fitted.widthPt) / 2;
+        yPt -= fitted.heightPt;
+        page.drawImage(image, { x: xPt, y: yPt, width: fitted.widthPt, height: fitted.heightPt });
+        yPt -= PDF_BLOCK_GAP_PT;
+      }
+    }
+
+    return await pdfDoc.save();
+  }
+}

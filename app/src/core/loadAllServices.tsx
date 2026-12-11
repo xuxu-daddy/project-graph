@@ -45,6 +45,7 @@ import { AutoComputeUtils } from "@/core/service/dataGenerateService/autoCompute
 import { AutoCompute } from "@/core/service/dataGenerateService/autoComputeEngine/mainTick";
 import { GenerateFromFolder } from "@/core/service/dataGenerateService/generateFromFolderEngine/GenerateFromFolderEngine";
 import { StageExport } from "@/core/service/dataGenerateService/stageExportEngine/stageExportEngine";
+import { StageExportPdf } from "@/core/service/dataGenerateService/stageExportEngine/StageExportPdf";
 import { StageExportPng } from "@/core/service/dataGenerateService/stageExportEngine/StageExportPng";
 import { StageExportSvg } from "@/core/service/dataGenerateService/stageExportEngine/StageExportSvg";
 import { StageImport } from "@/core/service/dataGenerateService/stageImportEngine/stageImportEngine";
@@ -170,6 +171,7 @@ export function loadAllServicesBeforeInit(project: Project): void {
   // 导入导出服务
   project.loadService(StageImport);
   project.loadService(StageExport);
+  project.loadService(StageExportPdf);
   project.loadService(StageExportPng);
   project.loadService(StageExportSvg);
   project.loadService(GenerateFromFolder);

@@ -1541,42 +1541,6 @@ controlSettingsGroup:
   downloadTutorialShortcutKeys:
     title: Download Shortcut Keys Tutorial
     description: Download the shortcut keys tutorial file
-  exportPlainTextSub:
-    title: Export Plain Text
-    description: Export content in plain text format
-  exportPngLegacy:
-    title: Export PNG (Legacy)
-    description: Export the stage to PNG using the legacy engine
-  exportPngSelected:
-    title: Export Selected as PNG
-    description: Export selected content as PNG
-  exportPngSub:
-    title: Export PNG
-    description: Export content as PNG image format
-  exportSub:
-    title: Export
-    description: Export related operations
-  exportPrgDeepLinkSub:
-    title: Tautan Protokol prg
-    description: Ekspor tautan protokol prg
-  exportCurrentViewPrgDeepLink:
-    title: Ekspor Tautan prg Tampilan Saat Ini
-    description: Ekspor tautan protokol prg dengan posisi dan zoom tampilan saat ini
-  exportSelectedEntityPrgDeepLink:
-    title: Ekspor Tautan prg Objek Terpilih
-    description: Ekspor tautan protokol prg yang menargetkan objek yang sedang dipilih
-  exportCurrentFilePrgDeepLink:
-    title: Ekspor Tautan prg File Saat Ini
-    description: Ekspor tautan protokol prg untuk file saat ini
-  exportSvgAll:
-    title: Export All as SVG
-    description: Export all content on the stage as SVG
-  exportSvgSelected:
-    title: Export Selected as SVG
-    description: Export selected content as SVG
-  exportSvgSub:
-    title: Export SVG
-    description: Export content as SVG vector format
   file:
     title: File
     description: File related operations
@@ -2500,6 +2464,45 @@ keyBinds:
       Ekspor struktur jaringan yang dipilih ke format diagram Mermaid dan salin ke clipboard
       Dapat ditempel di editor yang mendukung Mermaid
       Catatan tombol pintas default: shift e di mana e singkatan dari Export (ekspor), n singkatan dari Network (jaringan), m singkatan dari Mermaid
+  exportPlainTextSub:
+    title: Export Plain Text
+    description: Export content in plain text format
+  exportPngLegacy:
+    title: Export PNG (Legacy)
+    description: Export the stage to PNG using the legacy engine
+  exportPngSelected:
+    title: Export Selected as PNG
+    description: Export selected content as PNG
+  exportPngSub:
+    title: Export PNG
+    description: Export content as PNG image format
+  exportSub:
+    title: Export
+    description: Export related operations
+  exportPrgDeepLinkSub:
+    title: Tautan Protokol prg
+    description: Ekspor tautan protokol prg
+  exportCurrentViewPrgDeepLink:
+    title: Ekspor Tautan prg Tampilan Saat Ini
+    description: Ekspor tautan protokol prg dengan posisi dan zoom tampilan saat ini
+  exportSelectedEntityPrgDeepLink:
+    title: Ekspor Tautan prg Objek Terpilih
+    description: Ekspor tautan protokol prg yang menargetkan objek yang sedang dipilih
+  exportCurrentFilePrgDeepLink:
+    title: Ekspor Tautan prg File Saat Ini
+    description: Ekspor tautan protokol prg untuk file saat ini
+  exportSvgAll:
+    title: Export All as SVG
+    description: Export all content on the stage as SVG
+  exportPdfAll:
+    title: Export All as PDF
+    description: Export all content on the stage as an image PDF (A4 landscape, paginated, one section per page without splitting)
+  exportSvgSelected:
+    title: Export Selected as SVG
+    description: Export selected content as SVG
+  exportSvgSub:
+    title: Export SVG
+    description: Export content as SVG vector format
 
 sounds:
   soundEnabled: Sakelar Suara

@@ -42,6 +42,7 @@ import type { AutoComputeUtils } from "@/core/service/dataGenerateService/autoCo
 import type { AutoCompute } from "@/core/service/dataGenerateService/autoComputeEngine/mainTick";
 import type { GenerateFromFolder } from "@/core/service/dataGenerateService/generateFromFolderEngine/GenerateFromFolderEngine";
 import type { StageExport } from "@/core/service/dataGenerateService/stageExportEngine/stageExportEngine";
+import type { StageExportPdf } from "@/core/service/dataGenerateService/stageExportEngine/StageExportPdf";
 import type { StageExportPng } from "@/core/service/dataGenerateService/stageExportEngine/StageExportPng";
 import type { StageExportSvg } from "@/core/service/dataGenerateService/stageExportEngine/StageExportSvg";
 import type { StageImport } from "@/core/service/dataGenerateService/stageImportEngine/stageImportEngine";
@@ -610,6 +611,7 @@ declare module "./Project" {
     renderer: Renderer;
     controller: Controller;
     stageExport: StageExport;
+    stageExportPdf: StageExportPdf;
     stageExportPng: StageExportPng;
     stageExportSvg: StageExportSvg;
     stageImport: StageImport;

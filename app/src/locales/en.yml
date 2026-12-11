@@ -2020,6 +2020,45 @@ keyBinds:
       Export the selected net structure as Mermaid diagram format and copy to clipboard
       Can be pasted in editors that support Mermaid
       Default shortcut note: shift e where e stands for Export, n stands for Network, m stands for Mermaid
+  exportPlainTextSub:
+    title: Export Plain Text
+    description: Export content in plain text format
+  exportPngLegacy:
+    title: Export PNG (Legacy)
+    description: Export the stage to PNG using the legacy engine
+  exportPngSelected:
+    title: Export Selected as PNG
+    description: Export selected content as PNG
+  exportPngSub:
+    title: Export PNG
+    description: Export content as PNG image format
+  exportSub:
+    title: Export
+    description: Export related operations
+  exportPrgDeepLinkSub:
+    title: prg Protocol Link
+    description: Export prg protocol links
+  exportCurrentViewPrgDeepLink:
+    title: Export Current View prg Link
+    description: Export a prg protocol link with the current view position and zoom
+  exportSelectedEntityPrgDeepLink:
+    title: Export Selected Object prg Link
+    description: Export a prg protocol link targeting the currently selected object
+  exportCurrentFilePrgDeepLink:
+    title: Export Current File prg Link
+    description: Export a prg protocol link for the current file
+  exportSvgAll:
+    title: Export All as SVG
+    description: Export all content on the stage as SVG
+  exportPdfAll:
+    title: Export All as PDF
+    description: Export all content on the stage as an image PDF (A4 landscape, paginated, one section per page without splitting)
+  exportSvgSelected:
+    title: Export Selected as SVG
+    description: Export selected content as SVG
+  exportSvgSub:
+    title: Export SVG
+    description: Export content as SVG vector format
   
 effects:
   RectangleLittleNoteEffect:
@@ -2304,42 +2343,6 @@ controlSettingsGroup:
   downloadTutorialShortcutKeys:
     title: Download Shortcut Keys Tutorial
     description: Download the shortcut keys tutorial file
-  exportPlainTextSub:
-    title: Export Plain Text
-    description: Export content in plain text format
-  exportPngLegacy:
-    title: Export PNG (Legacy)
-    description: Export the stage to PNG using the legacy engine
-  exportPngSelected:
-    title: Export Selected as PNG
-    description: Export selected content as PNG
-  exportPngSub:
-    title: Export PNG
-    description: Export content as PNG image format
-  exportSub:
-    title: Export
-    description: Export related operations
-  exportPrgDeepLinkSub:
-    title: prg Protocol Link
-    description: Export prg protocol links
-  exportCurrentViewPrgDeepLink:
-    title: Export Current View prg Link
-    description: Export a prg protocol link with the current view position and zoom
-  exportSelectedEntityPrgDeepLink:
-    title: Export Selected Object prg Link
-    description: Export a prg protocol link targeting the currently selected object
-  exportCurrentFilePrgDeepLink:
-    title: Export Current File prg Link
-    description: Export a prg protocol link for the current file
-  exportSvgAll:
-    title: Export All as SVG
-    description: Export all content on the stage as SVG
-  exportSvgSelected:
-    title: Export Selected as SVG
-    description: Export selected content as SVG
-  exportSvgSub:
-    title: Export SVG
-    description: Export content as SVG vector format
   file:
     title: File
     description: File related operations

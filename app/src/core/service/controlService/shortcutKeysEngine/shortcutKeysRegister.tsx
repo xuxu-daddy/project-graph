@@ -3495,6 +3495,20 @@ export const allKeyBinds: KeyBindItem[] = [
     },
   },
   {
+    id: "exportPdfAll",
+    defaultKey: "",
+    icon: FileText,
+    when: whenHasProject,
+    onPress: async (project) => {
+      const path = await save({
+        title: i18next.t("file.exportAsPDF", { ns: "globalMenu" }),
+        filters: [{ name: "Portable Document Format", extensions: ["pdf"] }],
+      });
+      if (!path) return;
+      await project!.stageExportPdf.exportStageToPdfFile(path);
+    },
+  },
+  {
     id: "exportSvgSelected",
     defaultKey: "",
     icon: MousePointer2,

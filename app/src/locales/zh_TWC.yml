@@ -1488,42 +1488,6 @@ controlSettingsGroup:
   downloadTutorialShortcutKeys:
     title: 下載快捷鍵教程
     description: 下載快捷鍵使用教程
-  exportPlainTextSub:
-    title: 導出純文本
-    description: 以純文本格式導出內容
-  exportPngLegacy:
-    title: 導出PNG（舊版）
-    description: 使用舊版引擎將舞台導出為PNG圖片
-  exportPngSelected:
-    title: 導出選中內容為PNG
-    description: 將選中的內容導出為PNG圖片
-  exportPngSub:
-    title: 導出PNG
-    description: 將內容導出為PNG圖片格式
-  exportSub:
-    title: 導出
-    description: 導出相關操作
-  exportPrgDeepLinkSub:
-    title: prg 協議連結
-    description: 導出 prg 協議連結
-  exportCurrentViewPrgDeepLink:
-    title: 導出目前視野位置的 prg 協議連結（有bug）
-    description: 導出帶有目前視野位置與縮放的 prg 協議連結，目前有已知問題
-  exportSelectedEntityPrgDeepLink:
-    title: 導出目前選中物體的 prg 協議連結（有bug）
-    description: 導出帶有目前選中物體定位資訊的 prg 協議連結，目前有已知問題
-  exportCurrentFilePrgDeepLink:
-    title: 導出目前檔案的 prg 協議連結
-    description: 導出目前檔案的 prg 協議連結
-  exportSvgAll:
-    title: 導出全部為SVG
-    description: 將舞台上的全部內容導出為SVG矢量圖
-  exportSvgSelected:
-    title: 導出選中內容為SVG
-    description: 將選中的內容導出為SVG矢量圖
-  exportSvgSub:
-    title: 導出SVG
-    description: 將內容導出為SVG矢量格式
   file:
     title: 文件
     description: 文件相關操作
@@ -2436,6 +2400,45 @@ keyBinds:
   setWindowToMiniSize:
     title: 設置窗口為迷你大小
     description: 將窗口大小設置為設置中配置的迷你窗口寬度和高度。
+  exportPlainTextSub:
+    title: 導出純文本
+    description: 以純文本格式導出內容
+  exportPngLegacy:
+    title: 導出PNG（舊版）
+    description: 使用舊版引擎將舞台導出為PNG圖片
+  exportPngSelected:
+    title: 導出選中內容為PNG
+    description: 將選中的內容導出為PNG圖片
+  exportPngSub:
+    title: 導出PNG
+    description: 將內容導出為PNG圖片格式
+  exportSub:
+    title: 導出
+    description: 導出相關操作
+  exportPrgDeepLinkSub:
+    title: prg 協議連結
+    description: 導出 prg 協議連結
+  exportCurrentViewPrgDeepLink:
+    title: 導出目前視野位置的 prg 協議連結（有bug）
+    description: 導出帶有目前視野位置與縮放的 prg 協議連結，目前有已知問題
+  exportSelectedEntityPrgDeepLink:
+    title: 導出目前選中物體的 prg 協議連結（有bug）
+    description: 導出帶有目前選中物體定位資訊的 prg 協議連結，目前有已知問題
+  exportCurrentFilePrgDeepLink:
+    title: 導出目前檔案的 prg 協議連結
+    description: 導出目前檔案的 prg 協議連結
+  exportSvgAll:
+    title: 導出全部為SVG
+    description: 將舞台上的全部內容導出為SVG矢量圖
+  exportPdfAll:
+    title: 導出全部為PDF
+    description: 將舞台上的全部內容導出為圖片型PDF（A4 橫向分頁，一個分組框不拆頁）
+  exportSvgSelected:
+    title: 導出選中內容為SVG
+    description: 將選中的內容導出為SVG矢量圖
+  exportSvgSub:
+    title: 導出SVG
+    description: 將內容導出為SVG矢量格式
 sounds:
   soundEnabled: 音效開關
 

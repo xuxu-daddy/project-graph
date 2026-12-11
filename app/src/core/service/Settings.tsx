@@ -674,6 +674,7 @@ export const settingsSchema = z.object({
             id: "exportSub",
             icon: "FileOutput",
             children: [
+              { type: "item", id: "exportPdfAll", icon: "FileText" },
               {
                 type: "sub",
                 id: "exportSvgSub",

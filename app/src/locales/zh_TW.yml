@@ -2524,6 +2524,9 @@ keyBinds:
   exportSvgAll:
     title: 導出全部為SVG
     description: 將舞臺上的全部內容導出為SVG矢量圖
+  exportPdfAll:
+    title: 導出全部為PDF
+    description: 將舞臺上的全部內容導出為圖片型PDF（A4 橫向分頁，一個分組框不拆頁）
   exportSvgSelected:
     title: 導出選中內容為SVG
     description: 將選中的內容導出為SVG矢量圖
