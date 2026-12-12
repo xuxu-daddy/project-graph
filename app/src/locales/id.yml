@@ -2497,6 +2497,9 @@ keyBinds:
   exportPdfAll:
     title: Export All as PDF
     description: Export all content on the stage as an image PDF (A4 landscape, paginated, one section per page without splitting)
+  exportPdfRegion:
+    title: Export Region as PDF
+    description: Drag a rectangle on the canvas to export that region as an image PDF (A4 landscape, one page, exactly the dragged rectangle)
   exportSvgSelected:
     title: Export Selected as SVG
     description: Export selected content as SVG

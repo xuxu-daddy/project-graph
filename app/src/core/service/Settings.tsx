@@ -43,6 +43,12 @@ const projectToolSettingSchemas = createProjectToolSettingSchemas(
   isMac ? MAC_DEFAULT_FONT_FAMILY : DEFAULT_FONT_FAMILY,
 );
 
+/**
+ * 框选区域导出 PDF 时的临时左键模式：进入后在画布上拖出一个矩形就导出该区域，
+ * 结束后恢复成 selectAndMove。模式值与快捷键 id exportPdfRegion 共用同一个字符串。
+ */
+export const PDF_REGION_PICK_MOUSE_MODE = "exportPdfRegion" as const;
+
 export const settingsSchema = z.object({
   language: z
     .union([z.literal("en"), z.literal("zh_CN"), z.literal("zh_TW"), z.literal("zh_TWC"), z.literal("id")])
@@ -253,7 +259,12 @@ export const settingsSchema = z.object({
   enableCollision: z.boolean().default(true),
   enableDragAlignToGrid: z.boolean().default(false),
   mouseLeftMode: z
-    .union([z.literal("selectAndMove"), z.literal("draw"), z.literal("connectAndCut")])
+    .union([
+      z.literal("selectAndMove"),
+      z.literal("draw"),
+      z.literal("connectAndCut"),
+      z.literal(PDF_REGION_PICK_MOUSE_MODE),
+    ])
     .default("selectAndMove"),
   doubleClickEmptySpaceAction: z.union([z.literal("createTextNode"), z.literal("none")]).default("createTextNode"),
   soundEnabled: z.boolean().default(true),
@@ -675,6 +686,7 @@ export const settingsSchema = z.object({
             icon: "FileOutput",
             children: [
               { type: "item", id: "exportPdfAll", icon: "FileText" },
+              { type: "item", id: "exportPdfRegion", icon: "BoxSelect" },
               {
                 type: "sub",
                 id: "exportSvgSub",

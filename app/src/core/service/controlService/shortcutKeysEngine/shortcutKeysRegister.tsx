@@ -99,6 +99,7 @@ import {
   BookOpenText,
   Bot,
   Box,
+  BoxSelect,
   Brush,
   Bug,
   Camera,
@@ -3506,6 +3507,17 @@ export const allKeyBinds: KeyBindItem[] = [
       });
       if (!path) return;
       await project!.stageExportPdf.exportStageToPdfFile(path);
+    },
+  },
+  {
+    id: "exportPdfRegion",
+    defaultKey: "",
+    icon: BoxSelect,
+    when: whenHasProject,
+    // 只进框选模式：用户在画布上拖出矩形、松开后才弹保存框导出，
+    // 保存框与导出流程在 stageExportPdf.confirmRegionPickAndExport 里收尾。
+    onPress: (project) => {
+      project!.stageExportPdf.startRegionPick();
     },
   },
   {

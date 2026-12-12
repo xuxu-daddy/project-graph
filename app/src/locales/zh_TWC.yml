@@ -2433,6 +2433,9 @@ keyBinds:
   exportPdfAll:
     title: 導出全部為PDF
     description: 將舞台上的全部內容導出為圖片型PDF（A4 橫向分頁，一個分組框不拆頁）
+  exportPdfRegion:
+    title: 框選區域導出為PDF
+    description: 在畫布上拖出矩形框選一個區域，導出為圖片型PDF（A4 橫向，一頁，嚴格按矩形原樣導出）
   exportSvgSelected:
     title: 導出選中內容為SVG
     description: 將選中的內容導出為SVG矢量圖

@@ -1,9 +1,13 @@
 import { Project, service } from "@/core/Project";
+import { PDF_REGION_PICK_MOUSE_MODE, Settings } from "@/core/service/Settings";
 import { Section } from "@/core/stage/stageObject/entity/Section";
+import { CursorNameEnum } from "@/types/cursors";
 import { sleep } from "@/utils/sleep";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
+import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
+import i18next from "i18next";
 import { toast } from "sonner";
 
 /**
@@ -21,6 +25,43 @@ export const PDF_BLOCK_GAP_PT = 24;
 export const PDF_MAX_RENDER_DIMENSION_PX = 4096;
 /** 渲染时给分组框外扩的留白（世界坐标单位），避免框线被裁掉。 */
 export const PDF_RENDER_MARGIN = 40;
+/** 框选区域导出时矩形的最小边长（世界坐标单位），更小视为误操作直接取消。 */
+export const PDF_MIN_REGION_SIZE = 5;
+
+/**
+ * 框选的矩形是否够大到可以导出：宽、高都要达到最小边长。
+ * 随手一点出来的零尺寸矩形会在这里被拦下。
+ */
+export function isValidRegionRect(rect: Rectangle): boolean {
+  return rect.width >= PDF_MIN_REGION_SIZE && rect.height >= PDF_MIN_REGION_SIZE;
+}
+
+/**
+ * 渲染前给矩形外扩留白：全部导出用 40 单位避免框线被裁掉；
+ * 框选区域导出传 0，严格按拖出的矩形原样渲染。
+ */
+export function expandRectForRender(rect: Rectangle, margin: number): Rectangle {
+  if (margin === 0) {
+    return rect.clone();
+  }
+  return new Rectangle(
+    rect.location.subtract(new Vector(margin, margin)),
+    rect.size.add(new Vector(margin * 2, margin * 2)),
+  );
+}
+
+/** 碰撞箱能和矩形判交的对象（实体/连线），供框选区域判空用。 */
+export interface RegionContentObject {
+  collisionBox: { isIntersectsWithRectangle(rect: Rectangle): boolean };
+}
+
+/**
+ * 框选矩形里有没有内容：任一对象的碰撞箱碰到矩形就算有。
+ * 只做判空用，渲染本身按相机视口出图，不按这个结果裁剪。
+ */
+export function hasContentInRegion(rect: Rectangle, objects: RegionContentObject[]): boolean {
+  return objects.some((obj) => obj.collisionBox.isIntersectsWithRectangle(rect));
+}
 
 export interface PdfBlockSize {
   widthPt: number;
@@ -91,11 +132,14 @@ interface RenderedBlock {
 }
 
 /**
- * 将整个舞台导出为图片型 PDF（全部内容）。
+ * 将整个舞台导出为图片型 PDF（全部内容），或把框选的矩形区域导出为一页 PDF。
  *
- * 分组框是原子单位：一个分组框（一个主题）永远完整地在一页上，
+ * 全部导出：分组框是原子单位：一个分组框（一个主题）永远完整地在一页上，
  * 切分只发生在不同分组框之间；未分组的散落内容合并成一个块，同样不切开。
  * 清晰度优先：小分组框会放大渲染（最高 3 倍），大分组框按边长 4096px 封顶。
+ *
+ * 区域导出：严格按拖出的矩形原样渲染，不吸附、不外扩留白，
+ * 框线处的内容直接截断（用户明确选的，哪怕会切开一个分组也照做）。
  *
  * 已知取舍（v1 不做）：跨分组框的连线在按框渲染时会被截断到框边界，
  * 只保留框内部分；想保留完整跨框连线要改成整画布一次渲染再切片，
@@ -104,6 +148,160 @@ interface RenderedBlock {
 @service("stageExportPdf")
 export class StageExportPdf {
   constructor(private readonly project: Project) {}
+
+  /** 框选拾取模式开关，进入后等用户在画布上拖矩形。 */
+  private regionPicking = false;
+  /** 框选起点（世界坐标），松开前用来和当前点算矩形。 */
+  private regionPickStart: Vector | null = null;
+  /** 当前正在框的矩形（世界坐标），供渲染覆盖层画虚线框。 */
+  private regionPickRect: Rectangle | null = null;
+
+  /** 是否正处在框选区域导出的拾取模式。 */
+  isRegionPicking(): boolean {
+    return this.regionPicking;
+  }
+
+  /** 当前正在框的矩形（世界坐标），供渲染覆盖层画虚线框。 */
+  getRegionPickRect(): Rectangle | null {
+    return this.regionPickRect;
+  }
+
+  /**
+   * 进入框选模式：光标变十字，等用户在画布上拖矩形。
+   * 舞台是空的就直接提示，不进模式。
+   */
+  startRegionPick(): void {
+    if (this.regionPicking) {
+      return;
+    }
+    if (this.project.stageManager.isEmpty()) {
+      toast.warning("舞台上没有内容");
+      return;
+    }
+    this.regionPicking = true;
+    this.regionPickStart = null;
+    this.regionPickRect = null;
+    Settings.mouseLeftMode = PDF_REGION_PICK_MOUSE_MODE;
+    this.project.controller.setCursorName(CursorNameEnum.Crosshair);
+    toast("拖出一个矩形框选要导出的区域，Esc 取消");
+  }
+
+  /** 框选按下：记下起点，矩形从零尺寸开始。 */
+  beginRegionPick(start: Vector): void {
+    if (!this.regionPicking) {
+      return;
+    }
+    this.regionPickStart = start.clone();
+    this.regionPickRect = new Rectangle(start.clone(), Vector.getZero());
+  }
+
+  /** 框选拖动：按起点和当前点更新矩形，任意方向拖都归一化。 */
+  updateRegionPick(end: Vector): void {
+    if (!this.regionPicking || !this.regionPickStart) {
+      return;
+    }
+    this.regionPickRect = Rectangle.fromTwoPoints(this.regionPickStart, end);
+  }
+
+  /**
+   * 框选松开：矩形太小视为误操作，直接取消；
+   * 否则返回原样矩形。两种情况都退出框选模式、恢复光标和左键模式。
+   */
+  finishRegionPick(): Rectangle | null {
+    if (!this.regionPicking) {
+      return null;
+    }
+    const rect = this.regionPickRect;
+    this.cancelRegionPick();
+    if (!rect || !isValidRegionRect(rect)) {
+      return null;
+    }
+    return rect;
+  }
+
+  /**
+   * 退出框选模式：清掉矩形、恢复光标；
+   * 还在框选模式里时把左键模式恢复成默认（切到别的工具时模式已经变了，就不动它）。
+   */
+  cancelRegionPick(): void {
+    if (!this.regionPicking) {
+      return;
+    }
+    this.regionPicking = false;
+    this.regionPickStart = null;
+    this.regionPickRect = null;
+    this.project.controller.setCursorName(CursorNameEnum.Default);
+    if (Settings.mouseLeftMode === PDF_REGION_PICK_MOUSE_MODE) {
+      Settings.mouseLeftMode = "selectAndMove";
+    }
+  }
+
+  /**
+   * 框选松开后的收尾：矩形太小直接取消；框里没内容只警告不导出；
+   * 否则弹 PDF 保存框，按原样矩形导出一页 A4 横向 PDF。
+   */
+  async confirmRegionPickAndExport(): Promise<void> {
+    const rect = this.finishRegionPick();
+    if (!rect) {
+      return;
+    }
+    if (!this.hasContentInRegion_(rect)) {
+      toast.warning("框选区域内没有内容");
+      return;
+    }
+    const path = await save({
+      title: i18next.t("file.exportAsPDF", { ns: "globalMenu" }),
+      filters: [{ name: "Portable Document Format", extensions: ["pdf"] }],
+    });
+    if (!path) {
+      return;
+    }
+    await this.exportRegionToPdfFile(rect, path);
+  }
+
+  /**
+   * 把拖出的矩形原样导出为一页 A4 横向图片型 PDF。
+   * 与全部导出共用渲染与拼页逻辑，区别是只渲一个块、且不外扩留白。
+   */
+  async exportRegionToPdfFile(rect: Rectangle, filePath: string): Promise<void> {
+    // 渲染时去掉选中框，避免绿框被画进导出图；结束后恢复选中状态。
+    const selectedUuids = this.project.stageManager.getSelectedStageObjects().map((obj) => obj.uuid);
+    this.project.stageManager.clearSelectAll();
+    const progressToastId = "export-pdf-progress";
+    toast.loading("正在导出 PDF…", { id: progressToastId });
+    try {
+      const png = await this.renderBlockToPng_(rect, 0);
+      if (!png) {
+        toast.error("导出 PDF 失败：没有成功渲染任何内容", { id: progressToastId });
+        return;
+      }
+      const pdfBytes = await this.buildPdf_([
+        {
+          label: "框选区域",
+          pngBytes: new Uint8Array(await png.blob.arrayBuffer()),
+          pixelWidth: png.pixelWidth,
+          pixelHeight: png.pixelHeight,
+        },
+      ]);
+      await writeFile(filePath, pdfBytes);
+      toast.success("导出成功", { id: progressToastId });
+    } finally {
+      this.project.stageManager.clearSelectAll();
+      selectedUuids.forEach((uuid) => {
+        const obj = this.project.stageManager.get(uuid);
+        if (obj) {
+          obj.isSelected = true;
+        }
+      });
+    }
+  }
+
+  /** 框选矩形里有没有可见内容：实体按碰撞箱判交，折叠隐藏的实体不算。 */
+  private hasContentInRegion_(rect: Rectangle): boolean {
+    const entities = this.project.stageManager.getEntities().filter((entity) => !entity.isHiddenBySectionCollapse);
+    const associations = this.project.stageManager.getAssociations();
+    return hasContentInRegion(rect, [...entities, ...associations]);
+  }
 
   /**
    * 导出全部内容为 PDF，保存到 filePath（调用方先弹保存对话框拿到路径）。
@@ -219,16 +417,14 @@ export class StageExportPdf {
    * 做法与 GenerateScreenshot.renderProjectToBlob 相同（临时 Canvas + 相机），
    * 区别是小矩形会放大渲染：scale = min(3, 4096 / 最长边)，保证小分组框
    * 放进 A4 横向页后仍然清晰；大矩形按 4096px 封顶缩小。
+   * margin 控制外扩留白：全部导出用默认 40，框选区域导出传 0 原样渲染。
    * 返回的 Blob 同时带上像素尺寸，供 PDF 排版换算用。
    */
   private async renderBlockToPng_(
     targetRect: Rectangle,
+    margin: number = PDF_RENDER_MARGIN,
   ): Promise<{ blob: Blob; pixelWidth: number; pixelHeight: number } | undefined> {
-    const margin = PDF_RENDER_MARGIN;
-    const expandedRect = new Rectangle(
-      targetRect.location.subtract(new Vector(margin, margin)),
-      targetRect.size.add(new Vector(margin * 2, margin * 2)),
-    );
+    const expandedRect = expandRectForRender(targetRect, margin);
 
     const longestSide = Math.max(expandedRect.width, expandedRect.height);
     if (longestSide <= 0) {

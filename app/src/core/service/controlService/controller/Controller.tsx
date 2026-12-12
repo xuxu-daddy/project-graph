@@ -16,6 +16,7 @@ import { ControllerNodeConnectionClass } from "@/core/service/controlService/con
 import { ControllerNodeEditClass } from "@/core/service/controlService/controller/concrete/ControllerNodeEdit";
 import { ControllerPenStrokeControlClass } from "@/core/service/controlService/controller/concrete/ControllerPenStrokeControl";
 import { ControllerPenStrokeDrawingClass } from "@/core/service/controlService/controller/concrete/ControllerPenStrokeDrawing";
+import { ControllerPdfRegionPickClass } from "@/core/service/controlService/controller/concrete/ControllerPdfRegionPick";
 import { ControllerRectangleSelectClass } from "@/core/service/controlService/controller/concrete/ControllerRectangleSelect";
 import { ControllerSectionEditClass } from "@/core/service/controlService/controller/concrete/ControllerSectionEdit";
 import { CursorNameEnum } from "@/types/cursors";
@@ -305,6 +306,7 @@ declare module "./Controller" {
     nodeEdit: ControllerNodeEditClass;
     penStrokeControl: ControllerPenStrokeControlClass;
     penStrokeDrawing: ControllerPenStrokeDrawingClass;
+    pdfRegionPick: ControllerPdfRegionPickClass;
     rectangleSelect: ControllerRectangleSelectClass;
     sectionEdit: ControllerSectionEditClass;
     imageScale: ControllerImageScaleClass;

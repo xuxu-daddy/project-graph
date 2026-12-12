@@ -1,5 +1,5 @@
 import { Project, service } from "@/core/Project";
-import { Settings } from "@/core/service/Settings";
+import { PDF_REGION_PICK_MOUSE_MODE, Settings } from "@/core/service/Settings";
 import { MouseLocation } from "@/core/service/controlService/MouseLocation";
 import { KeyBindsUI } from "@/core/service/controlService/shortcutKeysEngine/KeyBindsUI";
 import { StageObject } from "@/core/stage/stageObject/abstract/StageObject";
@@ -168,6 +168,7 @@ export class Renderer {
     this.renderWarningStageObjects();
     this.renderHoverCollisionBox();
     this.renderSelectingRectangle();
+    this.renderPdfRegionPickRectangle();
     this.renderCuttingLine();
     this.renderConnectingLine();
     this.renderKeyboardOnly();
@@ -295,6 +296,33 @@ export class Renderer {
         this.project.stageStyleManager.currentStyle.StageObjectBorder,
       );
     }
+  }
+
+  /** 框选区域导出 PDF 时正在拖的矩形：虚线框 + 半透明填充，严格按矩形原样显示 */
+  private renderPdfRegionPickRectangle() {
+    if (Settings.mouseLeftMode !== PDF_REGION_PICK_MOUSE_MODE) {
+      return;
+    }
+    const rectangle = this.project.stageExportPdf.getRegionPickRect();
+    if (!rectangle) {
+      return;
+    }
+    const viewRectangle = this.transformWorld2View(rectangle);
+    const style = this.project.stageStyleManager.currentStyle;
+    this.project.shapeRenderer.renderRect(
+      viewRectangle,
+      style.SelectRectangleFill,
+      Color.Transparent,
+      0,
+      Renderer.NODE_ROUNDED_RADIUS,
+    );
+    this.project.shapeRenderer.renderDashedRect(
+      viewRectangle,
+      Color.Transparent,
+      style.SelectRectangleBorder,
+      1,
+      Renderer.NODE_ROUNDED_RADIUS,
+    );
   }
 
   /** 框选框 */

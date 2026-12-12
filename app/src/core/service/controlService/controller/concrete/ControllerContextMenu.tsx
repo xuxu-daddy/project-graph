@@ -18,6 +18,11 @@ export class ControllerContextMenuClass extends ControllerClass {
       return; // Only handle right-clicks
     }
 
+    // 右键取消框选区域导出时吃掉这一次菜单，免得取消后又弹出菜单。
+    if (this.project.controller.pdfRegionPick.consumeSuppressContextMenu()) {
+      return;
+    }
+
     const mouseUpLocation = new Vector(event.clientX, event.clientY);
     const distance = this.mouseDownLocation.distance(mouseUpLocation);
 

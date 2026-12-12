@@ -9,6 +9,14 @@ vi.mock("@/core/Project", () => ({
     return target;
   },
 }));
+// StageExportPdf 引用 Settings（框选模式开关）与对话框，
+// 但这两个模块会在模块顶层碰 window，单元测试跑在 node 环境里加载不了，
+// 这里只给纯函数与文案测试够用的最小替身。
+vi.mock("@/core/service/Settings", () => ({
+  Settings: { mouseLeftMode: "selectAndMove" },
+  PDF_REGION_PICK_MOUSE_MODE: "exportPdfRegion",
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/core/stage/stageObject/entity/Section", () => ({
   Section: class Section {},
 }));
@@ -20,12 +28,18 @@ vi.mock("@/utils/sleep", () => ({ sleep: vi.fn(async () => {}) }));
 
 import {
   PDF_BLOCK_GAP_PT,
+  PDF_MIN_REGION_SIZE,
   PDF_PAGE_HEIGHT_PT,
   PDF_PAGE_MARGIN_PT,
   PDF_PAGE_WIDTH_PT,
+  expandRectForRender,
   fitBlockToPageSize,
+  hasContentInRegion,
+  isValidRegionRect,
   paginateBlocks,
 } from "./StageExportPdf";
+import { Vector } from "@graphif/data-structures";
+import { Rectangle } from "@graphif/shapes";
 
 const CONTENT_WIDTH_PT = PDF_PAGE_WIDTH_PT - PDF_PAGE_MARGIN_PT * 2;
 const CONTENT_HEIGHT_PT = PDF_PAGE_HEIGHT_PT - PDF_PAGE_MARGIN_PT * 2;
@@ -110,6 +124,94 @@ describe("paginateBlocks", () => {
 });
 
 /**
+ * 框选区域导出：矩形原样导出、过小取消、空区域警告、单页适配。
+ *
+ * 严格按矩形导出：渲染时不外扩留白（margin 传 0），框线处的内容直接截断；
+ * 宽或高小于 PDF_MIN_REGION_SIZE 的矩形视为误操作，直接取消不导出；
+ * 框里没有任何实体时只警告，不弹保存框、不建文件。
+ */
+describe("region export", () => {
+  const rect = (x: number, y: number, w: number, h: number) => new Rectangle(new Vector(x, y), new Vector(w, h));
+
+  describe("isValidRegionRect", () => {
+    it("宽高都够的矩形可以导出", () => {
+      expect(isValidRegionRect(rect(0, 0, 100, 80))).toBe(true);
+    });
+
+    it(`宽小于 ${PDF_MIN_REGION_SIZE} 的矩形视为误操作`, () => {
+      expect(isValidRegionRect(rect(0, 0, PDF_MIN_REGION_SIZE - 1, 100))).toBe(false);
+    });
+
+    it(`高小于 ${PDF_MIN_REGION_SIZE} 的矩形视为误操作`, () => {
+      expect(isValidRegionRect(rect(0, 0, 100, PDF_MIN_REGION_SIZE - 1))).toBe(false);
+    });
+
+    it("边长刚好等于最小值的矩形可以导出", () => {
+      expect(isValidRegionRect(rect(0, 0, PDF_MIN_REGION_SIZE, PDF_MIN_REGION_SIZE))).toBe(true);
+    });
+
+    it("随手一点出来的零尺寸矩形不能导出", () => {
+      expect(isValidRegionRect(rect(10, 10, 0, 0))).toBe(false);
+    });
+  });
+
+  describe("expandRectForRender", () => {
+    it("margin 为 0 时原样返回矩形，不扩边", () => {
+      const source = rect(10, 20, 300, 200);
+      const expanded = expandRectForRender(source, 0);
+      expect(expanded.left).toBe(10);
+      expect(expanded.top).toBe(20);
+      expect(expanded.width).toBe(300);
+      expect(expanded.height).toBe(200);
+    });
+
+    it("margin 为 40 时每边外扩 40（全部导出的留白）", () => {
+      const expanded = expandRectForRender(rect(10, 20, 300, 200), 40);
+      expect(expanded.left).toBe(-30);
+      expect(expanded.top).toBe(-20);
+      expect(expanded.width).toBe(380);
+      expect(expanded.height).toBe(280);
+    });
+  });
+
+  describe("hasContentInRegion", () => {
+    // 用真实矩形的碰撞逻辑做判交替身：碰撞箱碰到框选矩形就算有内容。
+    const fakeObject = (x: number, y: number, w: number, h: number) => {
+      const box = rect(x, y, w, h);
+      return { collisionBox: { isIntersectsWithRectangle: (r: Rectangle) => box.isCollideWith(r) } };
+    };
+    const region = rect(100, 100, 200, 200);
+
+    it("框里有实体时返回 true", () => {
+      expect(hasContentInRegion(region, [fakeObject(150, 150, 50, 50)])).toBe(true);
+    });
+
+    it("实体只碰到框边也算有内容", () => {
+      expect(hasContentInRegion(region, [fakeObject(280, 280, 50, 50)])).toBe(true);
+    });
+
+    it("框里没有任何实体时返回 false", () => {
+      expect(hasContentInRegion(region, [fakeObject(0, 0, 50, 50), fakeObject(500, 500, 50, 50)])).toBe(false);
+    });
+
+    it("空舞台返回 false", () => {
+      expect(hasContentInRegion(region, [])).toBe(false);
+    });
+  });
+
+  describe("region pagination", () => {
+    it("区域块独占一页：再大也整体缩放进一页，不拆开", () => {
+      const pages = paginateBlocks(
+        [{ widthPt: CONTENT_WIDTH_PT * 2, heightPt: CONTENT_HEIGHT_PT * 2 }],
+        CONTENT_WIDTH_PT,
+        CONTENT_HEIGHT_PT,
+      );
+      expect(pages).toEqual([[0]]);
+    });
+  });
+});
+
+/**
  * 菜单标题取的是 keyBinds 命名空间（global-menu-content.tsx 用
  * useTranslation("keyBinds")），所以导出菜单项的文案必须放在各语言文件
  * 顶层的 keyBinds 块里。en/id/zh_TWC 的导出文案曾被放进无人引用的
@@ -128,10 +230,16 @@ describe("export menu locales", () => {
     expect(typeof locale.keyBinds?.exportPdfAll?.title).toBe("string");
   });
 
+  it.each(localeFiles)("exportPdfRegion 在 %s 的 keyBinds 命名空间里", (name) => {
+    const locale = loadLocale(name);
+    expect(typeof locale.keyBinds?.exportPdfRegion?.title).toBe("string");
+    expect(typeof locale.keyBinds?.exportPdfRegion?.description).toBe("string");
+  });
+
   it.each(["en", "id", "zh_TWC"])("%s 的 controlSettingsGroup 里没有导出菜单项", (name) => {
     const locale = loadLocale(name);
     const group = locale.controlSettingsGroup ?? {};
-    for (const id of ["exportPdfAll", "exportSvgAll", "exportSvgSelected", "exportPngLegacy"]) {
+    for (const id of ["exportPdfAll", "exportPdfRegion", "exportSvgAll", "exportSvgSelected", "exportPngLegacy"]) {
       expect(group[id]).toBeUndefined();
     }
   });
