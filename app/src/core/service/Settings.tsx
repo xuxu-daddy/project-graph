@@ -686,6 +686,7 @@ export const settingsSchema = z.object({
             icon: "FileOutput",
             children: [
               { type: "item", id: "exportPdfAll", icon: "FileText" },
+              { type: "item", id: "exportPdfBySection", icon: "FileText" },
               { type: "item", id: "exportPdfRegion", icon: "BoxSelect" },
               {
                 type: "sub",

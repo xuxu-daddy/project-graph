@@ -2527,6 +2527,9 @@ keyBinds:
   exportPdfAll:
     title: 導出全部為PDF
     description: 將舞臺上的全部內容導出為圖片型PDF（A4 橫向分頁，一個分組框不拆頁）
+  exportPdfBySection:
+    title: 按分組框拆分導出為PDF
+    description: 每個頂層分組框導出為一個圖片型PDF（A4 橫向一頁，放大填滿，不在框內拆頁），未分組內容單獨一個文件
   exportPdfRegion:
     title: 框選區域導出為PDF
     description: 在畫布上拖出矩形框選一個區域，導出為圖片型PDF（A4 橫向，一頁，嚴格按矩形原樣導出）

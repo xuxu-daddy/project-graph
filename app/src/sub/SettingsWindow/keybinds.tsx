@@ -856,6 +856,9 @@ export const shortcutKeysGroups: ShortcutKeysGroup[] = [
     title: "export",
     icon: <FileOutput />,
     keys: [
+      "exportPdfAll",
+      "exportPdfBySection",
+      "exportPdfRegion",
       "exportSelectedTreeStructureToPlainText",
       "exportSelectedTreeStructureToMarkdown",
       "exportSelectedNetStructureToPlainText",

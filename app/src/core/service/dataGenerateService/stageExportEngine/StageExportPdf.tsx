@@ -6,7 +6,7 @@ import { sleep } from "@/utils/sleep";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
 import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile } from "@tauri-apps/plugin-fs";
+import { exists, writeFile } from "@tauri-apps/plugin-fs";
 import i18next from "i18next";
 import { toast } from "sonner";
 
@@ -91,6 +91,33 @@ export function fitBlockToPageSize(block: PdfBlockSize, contentWidthPt: number, 
  * @param blocks 已按阅读顺序排好的块（先按上、再按左）
  * @returns 每页放的块下标，例如 [[0, 1], [2]]
  */
+/**
+ * 按分组框拆分导出时，把一个框等比放大或缩小到恰好填满一页内容区。
+ * 与全部导出不同：小框也放大，避免打开后还要手动放大很多倍；
+ * 大框整体缩小进一页，不在框内部拆页。
+ */
+export function fitBlockToFillPageSize(
+  block: PdfBlockSize,
+  contentWidthPt: number,
+  contentHeightPt: number,
+): PdfBlockSize {
+  if (block.widthPt <= 0 || block.heightPt <= 0) {
+    return { widthPt: 0, heightPt: 0 };
+  }
+  const scale = Math.min(contentWidthPt / block.widthPt, contentHeightPt / block.heightPt);
+  return { widthPt: block.widthPt * scale, heightPt: block.heightPt * scale };
+}
+
+/** 分组标题转成可用的文件名片段：去掉路径非法字符，空标题用兜底名。 */
+export function sanitizePdfFileName(label: string): string {
+  const cleaned = label
+    .replace(/[\\/:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[. ]+$/g, "");
+  return cleaned === "" ? "未命名分组" : cleaned.slice(0, 80);
+}
+
 export function paginateBlocks(
   blocks: PdfBlockSize[],
   contentWidthPt: number,
@@ -378,6 +405,88 @@ export class StageExportPdf {
   }
 
   /**
+   * 按顶层分组框拆分导出：几个框几个 PDF，每个框只出一页并放大填满
+   * A4 横向，不在框内部拆页；未分组内容单独一个文件。
+   * 文件名按先上后左编号，目标文件夹里已有同名文件时自动加序号不覆盖。
+   */
+  async exportSectionsToPdfFiles(folderPath: string): Promise<void> {
+    if (this.project.stageManager.isEmpty()) {
+      toast.warning("舞台上没有内容");
+      return;
+    }
+    const blocks = this.collectAtomicBlocks();
+    if (blocks.length === 0) {
+      toast.warning("舞台上没有内容");
+      return;
+    }
+
+    const selectedUuids = this.project.stageManager.getSelectedStageObjects().map((obj) => obj.uuid);
+    this.project.stageManager.clearSelectAll();
+    const progressToastId = "export-pdf-progress";
+    toast.loading("正在按分组框拆分导出 PDF…", { id: progressToastId });
+    const separator = folderPath.includes("\\") ? "\\" : "/";
+    const baseFolder = folderPath.replace(/[\\/]+$/, "");
+    const failedLabels: string[] = [];
+    let exportedCount = 0;
+    try {
+      for (let i = 0; i < blocks.length; i++) {
+        const block = blocks[i];
+        toast.loading(`正在导出第 ${i + 1}/${blocks.length} 个分组：${block.label}…`, {
+          id: progressToastId,
+        });
+        try {
+          const png = await this.renderBlockToPng_(block.rect);
+          if (!png) {
+            failedLabels.push(block.label);
+            continue;
+          }
+          const pdfBytes = await this.buildPdf_(
+            [
+              {
+                label: block.label,
+                pngBytes: new Uint8Array(await png.blob.arrayBuffer()),
+                pixelWidth: png.pixelWidth,
+                pixelHeight: png.pixelHeight,
+              },
+            ],
+            true,
+          );
+          const prefix = String(i + 1).padStart(2, "0");
+          const baseName = `${prefix}-${sanitizePdfFileName(block.label)}`;
+          let filePath = `${baseFolder}${separator}${baseName}.pdf`;
+          let suffix = 2;
+          while (await exists(filePath)) {
+            filePath = `${baseFolder}${separator}${baseName} (${suffix}).pdf`;
+            suffix++;
+          }
+          await writeFile(filePath, pdfBytes);
+          exportedCount++;
+        } catch (error) {
+          console.error(`按分组框拆分导出 PDF：「${block.label}」失败`, error);
+          failedLabels.push(block.label);
+        }
+      }
+      if (exportedCount === 0) {
+        toast.error("拆分导出失败：没有成功生成任何 PDF", { id: progressToastId });
+      } else if (failedLabels.length > 0) {
+        toast.warning(`已导出 ${exportedCount} 个 PDF，但以下分组失败：${failedLabels.join("、")}`, {
+          id: progressToastId,
+        });
+      } else {
+        toast.success(`已按分组框拆分导出 ${exportedCount} 个 PDF`, { id: progressToastId });
+      }
+    } finally {
+      this.project.stageManager.clearSelectAll();
+      selectedUuids.forEach((uuid) => {
+        const obj = this.project.stageManager.get(uuid);
+        if (obj) {
+          obj.isSelected = true;
+        }
+      });
+    }
+  }
+
+  /**
    * 收集原子块：每个顶层分组框一块，未分组的散落内容合并成一块。
    * 按先上后左排序，就是 PDF 里的阅读顺序。
    */
@@ -511,7 +620,7 @@ export class StageExportPdf {
     }
   }
 
-  private async buildPdf_(rendered: RenderedBlock[]): Promise<Uint8Array> {
+  private async buildPdf_(rendered: RenderedBlock[], fillSinglePage = false): Promise<Uint8Array> {
     // pdf-lib 已在依赖里（富文本编辑器导出 PDF 也在用它），动态引入避免常驻包体积。
     const PDFLib = await import("pdf-lib");
     const pdfDoc = await PDFLib.PDFDocument.create();
@@ -525,18 +634,27 @@ export class StageExportPdf {
       widthPt: (block.pixelWidth * 72) / 96,
       heightPt: (block.pixelHeight * 72) / 96,
     }));
-    const pages = paginateBlocks(blocks, contentWidthPt, contentHeightPt);
+    const pages = fillSinglePage
+      ? blocks.map((_, index) => [index])
+      : paginateBlocks(blocks, contentWidthPt, contentHeightPt);
 
     for (const pageBlocks of pages) {
       const page = pdfDoc.addPage([PDF_PAGE_WIDTH_PT, PDF_PAGE_HEIGHT_PT]);
       let yPt = PDF_PAGE_HEIGHT_PT - PDF_PAGE_MARGIN_PT;
       for (const blockIndex of pageBlocks) {
-        const fitted = fitBlockToPageSize(blocks[blockIndex], contentWidthPt, contentHeightPt);
+        const fitted = fillSinglePage
+          ? fitBlockToFillPageSize(blocks[blockIndex], contentWidthPt, contentHeightPt)
+          : fitBlockToPageSize(blocks[blockIndex], contentWidthPt, contentHeightPt);
         const image = await pdfDoc.embedPng(rendered[blockIndex].pngBytes);
         const xPt = PDF_PAGE_MARGIN_PT + (contentWidthPt - fitted.widthPt) / 2;
-        yPt -= fitted.heightPt;
-        page.drawImage(image, { x: xPt, y: yPt, width: fitted.widthPt, height: fitted.heightPt });
-        yPt -= PDF_BLOCK_GAP_PT;
+        if (fillSinglePage) {
+          yPt = PDF_PAGE_MARGIN_PT + (contentHeightPt - fitted.heightPt) / 2;
+          page.drawImage(image, { x: xPt, y: yPt, width: fitted.widthPt, height: fitted.heightPt });
+        } else {
+          yPt -= fitted.heightPt;
+          page.drawImage(image, { x: xPt, y: yPt, width: fitted.widthPt, height: fitted.heightPt });
+          yPt -= PDF_BLOCK_GAP_PT;
+        }
       }
     }
 

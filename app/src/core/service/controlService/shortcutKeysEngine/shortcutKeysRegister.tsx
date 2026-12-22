@@ -3510,6 +3510,21 @@ export const allKeyBinds: KeyBindItem[] = [
     },
   },
   {
+    id: "exportPdfBySection",
+    defaultKey: "",
+    icon: FileText,
+    when: whenHasProject,
+    onPress: async (project) => {
+      const folder = await open({
+        title: "选择拆分导出 PDF 的文件夹",
+        directory: true,
+        multiple: false,
+      });
+      if (!folder || Array.isArray(folder)) return;
+      await project!.stageExportPdf.exportSectionsToPdfFiles(folder);
+    },
+  },
+  {
     id: "exportPdfRegion",
     defaultKey: "",
     icon: BoxSelect,

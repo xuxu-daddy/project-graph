@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({ save: vi.fn() }));
 vi.mock("@/core/stage/stageObject/entity/Section", () => ({
   Section: class Section {},
 }));
-vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn() }));
+vi.mock("@tauri-apps/plugin-fs", () => ({ writeFile: vi.fn(), exists: vi.fn(async () => false) }));
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), loading: vi.fn() },
 }));
@@ -33,10 +33,12 @@ import {
   PDF_PAGE_MARGIN_PT,
   PDF_PAGE_WIDTH_PT,
   expandRectForRender,
+  fitBlockToFillPageSize,
   fitBlockToPageSize,
   hasContentInRegion,
   isValidRegionRect,
   paginateBlocks,
+  sanitizePdfFileName,
 } from "./StageExportPdf";
 import { Vector } from "@graphif/data-structures";
 import { Rectangle } from "@graphif/shapes";
@@ -72,6 +74,34 @@ describe("fitBlockToPageSize", () => {
     expect(fitted.heightPt).toBeLessThanOrEqual(CONTENT_HEIGHT_PT);
     // 按更紧的那一边缩放：宽是限制因素
     expect(fitted.widthPt).toBeCloseTo(CONTENT_WIDTH_PT);
+  });
+});
+
+describe("fitBlockToFillPageSize", () => {
+  it("小框放大填满一页", () => {
+    const fitted = fitBlockToFillPageSize({ widthPt: 200, heightPt: 100 }, CONTENT_WIDTH_PT, CONTENT_HEIGHT_PT);
+    expect(fitted.widthPt).toBeCloseTo(CONTENT_WIDTH_PT);
+    expect(fitted.heightPt).toBeCloseTo(CONTENT_WIDTH_PT / 2);
+  });
+
+  it("大框整体缩小进一页，不拆开", () => {
+    const fitted = fitBlockToFillPageSize(
+      { widthPt: CONTENT_WIDTH_PT * 2, heightPt: CONTENT_HEIGHT_PT * 2 },
+      CONTENT_WIDTH_PT,
+      CONTENT_HEIGHT_PT,
+    );
+    expect(fitted.widthPt).toBeLessThanOrEqual(CONTENT_WIDTH_PT);
+    expect(fitted.heightPt).toBeLessThanOrEqual(CONTENT_HEIGHT_PT);
+  });
+});
+
+describe("sanitizePdfFileName", () => {
+  it("去掉路径非法字符", () => {
+    expect(sanitizePdfFileName("费马/定理:核心")).toBe("费马 定理 核心");
+  });
+
+  it("空标题用兜底名", () => {
+    expect(sanitizePdfFileName("  ")).toBe("未命名分组");
   });
 });
 
@@ -228,6 +258,12 @@ describe("export menu locales", () => {
   it.each(localeFiles)("exportPdfAll 在 %s 的 keyBinds 命名空间里", (name) => {
     const locale = loadLocale(name);
     expect(typeof locale.keyBinds?.exportPdfAll?.title).toBe("string");
+  });
+
+  it.each(localeFiles)("exportPdfBySection 在 %s 的 keyBinds 命名空间里", (name) => {
+    const locale = loadLocale(name);
+    expect(typeof locale.keyBinds?.exportPdfBySection?.title).toBe("string");
+    expect(typeof locale.keyBinds?.exportPdfBySection?.description).toBe("string");
   });
 
   it.each(localeFiles)("exportPdfRegion 在 %s 的 keyBinds 命名空间里", (name) => {
